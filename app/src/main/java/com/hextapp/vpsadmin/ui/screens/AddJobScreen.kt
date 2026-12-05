@@ -39,7 +39,7 @@ fun AddJobScreen(
 
     val platforms = listOf("auto" to "Auto", "windows" to "Windows", "macos" to "macOS", "android" to "Android", "cross-platform" to "Retro")
     val types = listOf("auto" to "Auto", "game" to "Juego", "app" to "App", "rom" to "ROM")
-    val vpsList = listOf("auto" to "Auto", "vps1" to "VPS 1", "vps2" to "VPS 2", "vps3" to "VPS 3")
+    val vpsList = listOf("auto" to "Auto", "vps1" to "VPS 1", "vps2" to "VPS 2", "vps3" to "VPS 3", "vps4" to "VPS 4")
     val sourceGroups = listOf(
         "all" to "Todas (16)",
         "general" to "Generalistas",

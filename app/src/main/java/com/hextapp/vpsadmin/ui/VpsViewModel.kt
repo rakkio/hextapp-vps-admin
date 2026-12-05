@@ -38,6 +38,7 @@ data class DashboardUiState(
     val catalogItems: List<CatalogItem> = emptyList(),
     val isLoadingCatalog: Boolean = false,
     val autoRefreshEnabled: Boolean = true,
+    val lastUpdatedMs: Long? = null,
 )
 
 class VpsViewModel(application: Application) : AndroidViewModel(application) {
@@ -173,7 +174,12 @@ class VpsViewModel(application: Application) : AndroidViewModel(application) {
                     val validNode = data.nodes.firstOrNull { it.id == state.selectedLogVps }?.id
                         ?: data.nodes.firstOrNull()?.id
                         ?: state.selectedLogVps
-                    state.copy(status = data, error = null, selectedLogVps = validNode)
+                    state.copy(
+                        status = data,
+                        error = null,
+                        selectedLogVps = validNode,
+                        lastUpdatedMs = System.currentTimeMillis(),
+                    )
                 }
             }
             .onFailure { err ->

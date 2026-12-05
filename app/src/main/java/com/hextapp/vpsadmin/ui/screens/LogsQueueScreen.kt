@@ -1,15 +1,24 @@
 package com.hextapp.vpsadmin.ui.screens
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,6 +40,7 @@ fun LogsQueueScreen(
     onRetryJob: (String) -> Unit,
     onClearAllFailed: () -> Unit,
 ) {
+    val clipboard = LocalClipboardManager.current
     val nodes = status?.nodes.orEmpty()
     val currentNode = nodes.firstOrNull { it.id == selectedVps }
     val currentLogs = currentNode?.logs.orEmpty()
@@ -38,15 +48,26 @@ fun LogsQueueScreen(
     val failedItems = status?.recentFailed.orEmpty()
     var logLevel by remember { mutableStateOf("ALL") }
     var logQuery by remember { mutableStateOf("") }
-    val filteredLogs = currentLogs.takeLast(80).filter { line ->
+    var copiedFeedback by remember { mutableStateOf(false) }
+    var confirmClearFailed by remember { mutableStateOf(false) }
+
+    val filteredLogs = currentLogs.takeLast(120).filter { line ->
         val levelMatch = when (logLevel) {
-            "ERROR" -> line.contains("ERROR", ignoreCase = true) || line.contains("Traceback", ignoreCase = true) || line.contains("failed", ignoreCase = true)
+            "ERROR" -> line.contains("ERROR", ignoreCase = true) || line.contains("Traceback", ignoreCase = true) || line.contains("failed", ignoreCase = true) || line.contains("✖")
             "WARN" -> line.contains("WARN", ignoreCase = true) || line.contains("stalled", ignoreCase = true)
+            "OK" -> line.contains("CREATED", ignoreCase = true) || line.contains("UPDATED", ignoreCase = true) || line.contains("Uploading", ignoreCase = true)
             "INFO" -> line.contains("INFO", ignoreCase = true)
             else -> true
         }
         val queryMatch = logQuery.isBlank() || line.contains(logQuery, ignoreCase = true)
         levelMatch && queryMatch
+    }
+
+    LaunchedEffect(copiedFeedback) {
+        if (copiedFeedback) {
+            kotlinx.coroutines.delay(2000)
+            copiedFeedback = false
+        }
     }
 
     LazyColumn(
@@ -55,10 +76,40 @@ fun LogsQueueScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
-            Text("Logs en vivo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                (nodes.map { it.id }.ifEmpty { listOf("vps1", "vps2", "vps3") }).forEach { vpsId ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text("Logs en vivo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "Mostrando ${filteredLogs.size} de ${currentLogs.size} líneas",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                FilledTonalButton(
+                    onClick = {
+                        clipboard.setText(AnnotatedString(filteredLogs.joinToString("\n")))
+                        copiedFeedback = true
+                    },
+                    enabled = filteredLogs.isNotEmpty(),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(if (copiedFeedback) "Copiado" else "Copiar", style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                (nodes.map { it.id }.ifEmpty { listOf("vps1", "vps2", "vps3", "vps4", "vps5") }).forEach { vpsId ->
                     FilterChip(
                         selected = selectedVps == vpsId,
                         onClick = { onSelectVps(vpsId) },
@@ -67,8 +118,13 @@ fun LogsQueueScreen(
                 }
             }
             Spacer(modifier = Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("ALL", "ERROR", "WARN", "INFO").forEach { lvl ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf("ALL", "OK", "ERROR", "WARN", "INFO").forEach { lvl ->
                     FilterChip(
                         selected = logLevel == lvl,
                         onClick = { logLevel = lvl },
@@ -81,6 +137,14 @@ fun LogsQueueScreen(
                 value = logQuery,
                 onValueChange = { logQuery = it },
                 label = { Text("Buscar en logs") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (logQuery.isNotBlank()) {
+                        IconButton(onClick = { logQuery = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = "Limpiar")
+                        }
+                    }
+                },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -88,18 +152,25 @@ fun LogsQueueScreen(
 
         item {
             Surface(
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.80f),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, PrimaryCyan.copy(alpha = 0.22f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (filteredLogs.isEmpty()) {
-                        Text("Sin líneas coincidentes en scheduler.log", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "Sin líneas coincidentes en scheduler.log",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     } else {
                         filteredLogs.forEach { line ->
                             val lineColor = when {
-                                line.contains("ERROR", ignoreCase = true) || line.contains("failed", ignoreCase = true) -> DangerRed
+                                line.contains("ERROR", ignoreCase = true) || line.contains("failed", ignoreCase = true) || line.contains("✖") -> DangerRed
                                 line.contains("WARN", ignoreCase = true) -> WarningAmber
+                                line.contains("CREATED", ignoreCase = true) || line.contains("UPDATED", ignoreCase = true) -> SecondaryEmerald
+                                line.contains("Uploading", ignoreCase = true) || line.contains("Downloading", ignoreCase = true) -> PrimaryCyan
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             }
                             Text(
@@ -149,7 +220,7 @@ fun LogsQueueScreen(
                 "processing" -> PrimaryCyan
                 else -> WarningAmber
             }
-            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f))) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -183,7 +254,7 @@ fun LogsQueueScreen(
             ) {
                 Text("Fallos en pipeline_seen (${failedItems.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 if (failedItems.isNotEmpty()) {
-                    TextButton(onClick = onClearAllFailed) {
+                    TextButton(onClick = { confirmClearFailed = true }) {
                         Text("Limpiar todos", color = WarningAmber)
                     }
                 }
@@ -209,5 +280,29 @@ fun LogsQueueScreen(
                 }
             }
         }
+    }
+
+    if (confirmClearFailed) {
+        AlertDialog(
+            onDismissRequest = { confirmClearFailed = false },
+            title = { Text("Limpiar fallos") },
+            text = { Text("¿Eliminar todos los registros fallidos en pipeline_seen para reintentarlos en el próximo ciclo?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmClearFailed = false
+                        onClearAllFailed()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = WarningAmber, contentColor = Color.Black),
+                ) {
+                    Text("Limpiar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearFailed = false }) {
+                    Text("Cancelar")
+                }
+            },
+        )
     }
 }
